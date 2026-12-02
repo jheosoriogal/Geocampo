@@ -121,12 +121,18 @@ const confirmDlg = (title, body, ok = 'Aceptar', cls = 'pri') => dialog({title, 
 function openSheet(html) { $('#sheet').innerHTML = html; $('#sheetWrap').classList.remove('hidden'); $('#sheet').scrollTop = 0; return $('#sheet'); }
 function closeSheet() { $('#sheetWrap').classList.add('hidden'); $('#sheet').innerHTML = ''; }
 $('#sheetWrap').addEventListener('click', e => { if (e.target.id === 'sheetWrap') closeSheet(); });
-function editDialog({title, name, desc = '', info = ''}) {
+function editDialog({title, name, desc = '', info = '', layer, props = {}}) {
+  const lid = layer || activeLayerId(), lname = S.layers.get(lid)?.name || '';
   return dialog({
-    title, body: `${info ? `<div class="info">${info}</div>` : ''}<label>Nombre<input id="eName" value="${esc(name)}"></label><label>Descripción / observaciones<textarea id="eDesc" rows="3">${esc(desc)}</textarea></label>`,
-    buttons: [{label: 'Cancelar', value: null}, {label: 'Guardar', cls: 'pri', value: d => ({name: d.querySelector('#eName').value.trim() || name, desc: d.querySelector('#eDesc').value.trim()})}]
+    title, body: `${info ? `<div class="info">${info}</div>` : ''}<label>Nombre<input id="eName" value="${esc(name)}"></label><div id="eFields"></div><label>Descripción / observaciones<textarea id="eDesc" rows="2">${esc(desc)}</textarea></label><p class="mut" style="margin:4px 0 0">Se guarda en la capa: <b>${esc(lname)}</b></p>`,
+    buttons: [{label: 'Cancelar', value: null}, {label: 'Guardar', cls: 'pri', value: d => {
+      const pr = readFields(d.querySelector('#eFields')); rememberVals(lid, pr);
+      return {name: d.querySelector('#eName').value.trim() || name, desc: d.querySelector('#eDesc').value.trim(), props: pr};
+    }}],
+    onOpen: d => renderFields(d.querySelector('#eFields'), lid, props, {isNew: true})
   });
 }
+const withProps = r => r && r.props && Object.keys(r.props).length ? {props: r.props} : {};
 
 /* ---------- Mapa ---------- */
 const map = L.map('map', {zoomControl: false, preferCanvas: true, maxZoom: 21}).setView([4.6, -74.1], 6);
@@ -184,7 +190,7 @@ function groupOf(lid) {
 const RAMP = ['#1a9850', '#91cf60', '#fee08b', '#fc8d59', '#d73027'];
 function fieldVal(f, k) { if (!k) return null; if (k === '__name') return f.name; if (k === '__area') return f.type === 'polygon' ? +(fArea(f) / 1e4).toFixed(4) : null; return f.props ? f.props[k] : null; }
 function layerFields(lid) {
-  const ks = new Set();
+  const ks = new Set((S.layers.get(lid)?.fields || []).map(d => d.name));
   for (const f of S.features.values()) if (f.layer === lid && f.props) Object.keys(f.props).forEach(k => ks.add(k));
   return [...ks];
 }
@@ -350,7 +356,7 @@ async function newPoint() {
   else { const m = map.getCenter(); c = [m.lat, m.lng, null, Date.now()]; extra = {src: 'mapa'}; }
   const r = await editDialog({title: 'Guardar punto', name: `Punto ${countType('point') + 1}`, info: `${c[0].toFixed(6)}, ${c[1].toFixed(6)}${extra.acc ? ` · ±${fmt(extra.acc, 1)} m` : ''}${extra.n ? ` · ${extra.n} lecturas` : ''}`});
   if (!r) return;
-  await saveFeature({id: uid(), layer: activeLayerId(), type: 'point', name: r.name, desc: r.desc, coords: [c], created: Date.now(), ...extra});
+  await saveFeature({id: uid(), layer: activeLayerId(), type: 'point', name: r.name, desc: r.desc, coords: [c], created: Date.now(), ...extra, ...withProps(r)});
   toast('Punto guardado');
 }
 
@@ -457,7 +463,7 @@ async function finishRec() {
   const info = poly ? `<b>${fmt(areaM2(r.coords) / 1e4, 4)} ha</b> · perímetro ${fmtLen(perimM(r.coords))}` : `<b>${fmtLen(lengthM(r.coords))}</b> · ${r.coords.length} puntos`;
   const res = await editDialog({title: poly ? 'Guardar polígono' : 'Guardar track', name: `${poly ? 'Polígono' : 'Track'} ${countType(r.type) + 1}`, info});
   if (!res) return;
-  const f = {id: uid(), layer: activeLayerId(), type: r.type, name: res.name, desc: res.desc, coords: r.coords, created: Date.now()};
+  const f = {id: uid(), layer: activeLayerId(), type: r.type, name: res.name, desc: res.desc, coords: r.coords, created: Date.now(), ...withProps(res)};
   endRec(); await saveFeature(f); toast('Guardado'); showInfo(f.id);
 }
 map.on('click', e => { if (S.rec && S.rec.mode === 'tap') addVertex([e.latlng.lat, e.latlng.lng, null, Date.now()]); else if (S.tapHook) S.tapHook(e.latlng, null); });
@@ -488,12 +494,18 @@ function showInfo(id) {
   const ly = S.layers.get(f.layer);
   const sh = openSheet(`<div class="mut"><span class="sw" style="background:${colorOf(f)}"></span> ${TYPE[f.type]} · ${esc(ly?.name || '')}</div>
     <label>Nombre<input id="fName" value="${esc(f.name)}"></label>${statsHtml(f)}
-    <label>Descripción<textarea id="fDesc" rows="3">${esc(f.desc || '')}</textarea></label>${propsHtml(f)}<div id="fExtra"></div>
+    <label>Descripción<textarea id="fDesc" rows="3">${esc(f.desc || '')}</textarea></label>
+    <details class="props" ${(ly?.fields?.length) ? 'open' : ''}><summary>${(ly?.fields?.length) ? 'Datos' : 'Atributos'} (${Object.keys(f.props || {}).length})</summary><div id="fFields"></div></details><div id="fExtra"></div>
     <div class="row">${INFO_ACTIONS.map((a, i) => a.when(f) ? `<button class="btn" data-ia="${i}">${a.label}</button>` : '').join('')}</div>
     <div class="row"><button class="btn pri" id="fSave">Guardar</button><button class="btn" id="fZoom">Ver en mapa</button><button class="btn" id="fCopy">Copiar</button>${f.type === 'line' ? '<button class="btn" id="fClose">Convertir a polígono</button>' : ''}<button class="btn dan" id="fDel">Eliminar</button></div>`);
   sh.querySelectorAll('[data-ia]').forEach(b => b.onclick = () => INFO_ACTIONS[+b.dataset.ia].run(f));
   INFO_EXTRA.forEach(async fn => { try { const h = await fn(f, sh); if (h && sh.isConnected) sh.querySelector('#fExtra')?.insertAdjacentHTML('beforeend', h); } catch (e) {} });
-  sh.querySelector('#fSave').onclick = async () => { f.name = sh.querySelector('#fName').value.trim(); f.desc = sh.querySelector('#fDesc').value.trim(); await saveFeature(f); toast('Cambios guardados'); };
+  renderFields(sh.querySelector('#fFields'), f.layer, f.props || {}, {extras: true});
+  sh.querySelector('#fSave').onclick = async () => {
+    f.name = sh.querySelector('#fName').value.trim(); f.desc = sh.querySelector('#fDesc').value.trim();
+    const pr = readFields(sh.querySelector('#fFields')); if (Object.keys(pr).length) f.props = pr; else delete f.props;
+    await saveFeature(f); styleCache.delete(f.layer); refreshLayer(f.layer); toast('Cambios guardados');
+  };
   sh.querySelector('#fZoom').onclick = () => { closeSheet(); zoomTo([f]); };
   sh.querySelector('#fCopy').onclick = async () => {
     let t;
@@ -517,7 +529,7 @@ function openLayers() {
     const st = layerStyle(l);
     const legend = st ? `<div class="legend">${st.legend.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}</div>` : '';
     const list = fs.slice(0, 500).map(f => `<div class="fi" data-f="${f.id}"><span>${f.photos?.length ? '📷' : f.type === 'point' ? '●' : f.type === 'line' ? '〰' : '⬠'} ${esc(f.name || '(sin nombre)')}</span><span class="mut">${f.type === 'polygon' ? fmt(fArea(f) / 1e4, 4) + ' ha' : f.type === 'line' ? fmtLen(lengthM(f.coords)) : ''}</span></div>`).join('');
-    return `<div class="lyr ${l.id === act ? 'act' : ''}" data-l="${l.id}"><div class="lyr-h"><input type="checkbox" class="vis" ${l.visible ? 'checked' : ''}><input type="color" class="clr" value="${l.color}"><div class="grow"><b>${l.id === act ? '★ ' : ''}${esc(l.name)}</b><div class="mut">${fs.length} elementos${ha ? ` · ${fmt(ha, 4)} ha` : ''}${l.id === act ? ' · capa activa' : ''}</div></div><button class="ib lb" title="Etiquetas">🏷</button><button class="ib exp">▾</button><button class="ib cfg">⚙</button><button class="ib zm">⤢</button></div>${l.label ? `<div class="legend">🏷 ${esc(l.label === '__name' ? 'Nombre' : l.label === '__area' ? 'Área (ha)' : l.label)}</div>` : ''}${legend}<div class="lst hidden">${list || '<div class="fi mut">Sin elementos</div>'}${fs.length > 500 ? `<div class="fi mut">… y ${fs.length - 500} más</div>` : ''}</div></div>`;
+    return `<div class="lyr ${l.id === act ? 'act' : ''}" data-l="${l.id}"><div class="lyr-h"><input type="checkbox" class="vis" ${l.visible ? 'checked' : ''}><input type="color" class="clr" value="${l.color}"><div class="grow"><b>${l.id === act ? '★ ' : ''}${esc(l.name)}</b><div class="mut">${fs.length} elementos${ha ? ` · ${fmt(ha, 4)} ha` : ''}${l.id === act ? ' · capa activa' : ''}${l.fields?.length ? ` · 📝 ${l.fields.length} casillas` : ''}</div></div><button class="ib lb" title="Etiquetas">🏷</button><button class="ib exp">▾</button><button class="ib cfg">⚙</button><button class="ib zm">⤢</button></div>${l.label ? `<div class="legend">🏷 ${esc(l.label === '__name' ? 'Nombre' : l.label === '__area' ? 'Área (ha)' : l.label)}</div>` : ''}${legend}<div class="lst hidden">${list || '<div class="fi mut">Sin elementos</div>'}${fs.length > 500 ? `<div class="fi mut">… y ${fs.length - 500} más</div>` : ''}</div></div>`;
   }).join('');
   const sh = openSheet(`<h3>Capas</h3><p class="mut" style="margin:0">★ = capa activa: ahí se guardan los puntos, tracks, polígonos y fotos nuevos.</p>${html}
     <div class="row"><button class="btn pri grow" id="lNew">+ Nueva capa / proyecto</button><button class="btn grow" id="lImp">Importar archivo</button><button class="btn grow" id="lExp">Exportar</button></div>${LAYER_TOOLS.map(t => t.html()).join('')}`);
@@ -542,7 +554,9 @@ async function newLayerDlg() {
     buttons: [{label: 'Cancelar', value: null}, {label: 'Crear', cls: 'pri', value: dl => dl.querySelector('#nlN').value.trim() || 'Proyecto'}]});
   if (!r) return;
   const l = {id: uid(), name: r, color: PALETTE[S.layers.size % PALETTE.length], visible: true, order: Date.now(), user: true};
-  await saveLayer(l); setActiveLayer(l.id); openLayers(); toast(`Capa activa: ${r}`);
+  await saveLayer(l); setActiveLayer(l.id); toast(`Capa activa: ${r}`);
+  if (await confirmDlg('Casillas de datos', `¿Quieres definir las casillas que se llenarán en cada registro de “${esc(r)}” (tipo de cultivo, propietario, vereda…)? También puedes agregarlas después.`, 'Definir ahora')) return manageFields(l);
+  openLayers();
 }
 function setActiveLayer(id) { S.activeLayer = id; Store.set('activeLayer', id); }
 const LBL_Z = [[0, 'Siempre (todo zoom)'], [12, 'Desde zoom 12 (vista de municipio)'], [14, 'Desde zoom 14'], [15, 'Desde zoom 15 (vista de vereda)'], [16, 'Desde zoom 16'], [17, 'Desde zoom 17 (vista de finca)']];
@@ -575,10 +589,11 @@ async function layerSettings(l) {
       ${others.length ? `<label>Mover todos sus elementos a<select id="lsM"><option value="">— no mover —</option>${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select></label>` : ''}`,
     stack: true,
     buttons: [{label: 'Guardar', cls: 'pri', value: d => ({name: d.querySelector('#lsN').value.trim() || l.name, label: d.querySelector('#lsL').value, labelZoom: +d.querySelector('#lsZ').value, styleBy: d.querySelector('#lsS').value, move: d.querySelector('#lsM')?.value || ''})},
-      {label: '📄 Reporte PDF de la capa', value: 'report'}, {label: '★ Usar como capa activa', value: 'active'}, {label: l.id === 'mis-datos' ? 'Vaciar capa' : 'Eliminar capa', cls: 'dan', value: 'del'}, {label: 'Cancelar', value: null}]
+      {label: '📝 Casillas de datos (formulario)', value: 'fields'}, {label: '📄 Reporte PDF de la capa', value: 'report'}, {label: '★ Usar como capa activa', value: 'active'}, {label: l.id === 'mis-datos' ? 'Vaciar capa' : 'Eliminar capa', cls: 'dan', value: 'del'}, {label: 'Cancelar', value: null}]
   });
   if (!r) return;
   if (r === 'report') { closeSheet(); return layerReportDlg(l); }
+  if (r === 'fields') return manageFields(l);
   if (r === 'active') { setActiveLayer(l.id); toast(`Capa activa: ${l.name}`); return openLayers(); }
   if (r === 'del') {
     const own = l.id === 'mis-datos';
@@ -836,7 +851,7 @@ function toCSV(fs, sep, dec) {
     const rings = [['exterior', f.coords], ...(f.holes || []).map((h, i) => [`hueco ${i + 1}`, h])];
     rings.forEach(([rn, cs]) => cs.forEach((c, i) => {
       const {e, n: no} = toCTM(c[0], c[1]);
-      out.push([q(ly), q(f.name), f.type, f.type === 'polygon' ? rn : '', i + 1, n(c[0], 7), n(c[1], 7), n(c[2], 1), n(e, 2), n(no, 2), n(m.area_ha, 4), n(m.perimetro_m, 2), n(m.longitud_m, 2), n(f.acc, 1), c[3] ? q(new Date(c[3]).toLocaleString('es-CO')) : '', q(f.desc), q((f.photos || []).map((id, i) => photoFile(f, i, id)).join(';')), ...pk.map(k => q(f.props?.[k]))].join(sep));
+      out.push([q(ly), q(f.name), f.type, f.type === 'polygon' ? rn : '', i + 1, n(c[0], 7), n(c[1], 7), n(c[2], 1), n(e, 2), n(no, 2), n(m.area_ha, 4), n(m.perimetro_m, 2), n(m.longitud_m, 2), n(f.acc, 1), c[3] ? q(new Date(c[3]).toLocaleString('es-CO')) : '', q(f.desc), q((f.photos || []).map((id, i) => photoFile(f, i, id)).join(';')), ...pk.map(k => { const v = f.props?.[k]; return typeof v === 'number' ? String(v).replace('.', dec) : q(v); })].join(sep));
     }));
   });
   return '﻿' + out.join('\r\n');

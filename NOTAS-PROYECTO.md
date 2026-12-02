@@ -38,6 +38,12 @@ Las dos se instalan a la vez en el celular y sus datos están separados. Para pa
 - **Capas por proyecto:** capa activa ★, etiquetas, colores por atributo (escala de 5 rangos si el campo es numérico, por categoría si es texto) y mover elementos entre capas.
 - **Reporte PDF:** mapa con vértices numerados, escala y norte, resumen, atributos, tabla de vértices en 9377 y registro fotográfico (incluye las fotos tomadas dentro del lote).
 
+## Casillas de datos por capa (formulario), dic-2026
+- Están en `docs/js/forms.js`. Cada capa guarda `l.fields = [{name, type: texto|numero|lista|fecha|sino, options, remember}]` y `l.lastVals` con el último valor de las casillas que se repiten.
+- `editDialog` muestra las casillas de la capa activa y deja agregar una nueva en el momento, con sugeridas como tipo de cultivo, propietario, finca, vereda o municipio.
+- La ficha deja editar los valores. Todo se guarda en `f.props`, de modo que se exporta y sirve para etiquetas, colores y reportes.
+- Se administran en Capas ▸ ⚙ ▸ 📝 Casillas de datos. Al crear una capa, la app ofrece definirlas.
+
 ## Versión web para iPhone (GitHub Pages)
 - Se publica desde la rama `geocampo2`, carpeta `/docs`, en https://jheosoriogal.github.io/Geocampo/ (Settings ▸ Pages; Jhon lo activa a mano, porque el proxy no permite la API de Pages).
 - Adaptaciones para iOS en el código (`IOS`, `STANDALONE` en app.js):

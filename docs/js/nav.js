@@ -102,7 +102,7 @@ async function gotoCoord() {
   if (a === 'nav') navigateTo([r.lat, r.lon], 'coordenada');
   else if (a === 'save') {
     const d = await editDialog({title: 'Guardar punto', name: `Punto ${countType('point') + 1}`});
-    if (d) { await saveFeature({id: uid(), layer: activeLayerId(), type: 'point', name: d.name, desc: d.desc, coords: [[r.lat, r.lon, null, Date.now()]], created: Date.now(), src: 'coordenada'}); gotoPin.remove(); gotoPin = null; toast('Punto guardado'); }
+    if (d) { await saveFeature({id: uid(), layer: activeLayerId(), type: 'point', name: d.name, desc: d.desc, coords: [[r.lat, r.lon, null, Date.now()]], created: Date.now(), src: 'coordenada', ...withProps(d)}); gotoPin.remove(); gotoPin = null; toast('Punto guardado'); }
   }
 }
 MORE_ITEMS.push({label: '📍 Ir a una coordenada (WGS84 / Origen Nacional)', run: gotoCoord});
@@ -127,7 +127,7 @@ function startMeasure() {
     const as = n >= 3 ? await dialog({title: 'Guardar medición como…', stack: true, buttons: [{label: 'Polígono', value: 'polygon', cls: 'pri'}, {label: 'Línea', value: 'line'}, {label: 'Cancelar', value: null}]}) : 'line';
     if (!as) return;
     const d = await editDialog({title: 'Guardar', name: `${as === 'polygon' ? 'Polígono' : 'Línea'} ${countType(as) + 1}`}); if (!d) return;
-    await saveFeature({id: uid(), layer: activeLayerId(), type: as, name: d.name, desc: d.desc, coords: MEAS.pts.map(p => [p[0], p[1], null, Date.now()]), created: Date.now()});
+    await saveFeature({id: uid(), layer: activeLayerId(), type: as, name: d.name, desc: d.desc, coords: MEAS.pts.map(p => [p[0], p[1], null, Date.now()]), created: Date.now(), ...withProps(d)});
     stopMeasure(); toast('Guardado');
   };
   measUpdate();

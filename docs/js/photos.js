@@ -85,7 +85,7 @@ async function takePhoto() {
   const rec = await newPhotoRecord(`Foto ${n} · ${S.layers.get(activeLayerId())?.name || ''}`); if (!rec) return;
   const r = await editDialog({title: 'Guardar foto', name: `Foto ${n}`, info: `<img src="${rec.thumb}" style="max-width:100%;border-radius:8px"><br>${fmtDT(rec.t)} · ${rec.lat.toFixed(6)}, ${rec.lon.toFixed(6)}${rec.acc ? ` · ±${fmt(rec.acc, 1)} m` : ''}`});
   if (!r) { await Store.del('photos', rec.id).catch(() => {}); return; }
-  const f = {id: uid(), layer: activeLayerId(), type: 'point', name: r.name, desc: r.desc, coords: [[rec.lat, rec.lon, rec.alt, rec.t]], created: Date.now(), photos: [rec.id], ...(rec.acc ? {acc: rec.acc} : {}), ...(rec.src ? {src: rec.src} : {})};
+  const f = {id: uid(), layer: activeLayerId(), type: 'point', name: r.name, desc: r.desc, coords: [[rec.lat, rec.lon, rec.alt, rec.t]], created: Date.now(), photos: [rec.id], ...(rec.acc ? {acc: rec.acc} : {}), ...(rec.src ? {src: rec.src} : {}), ...withProps(r)};
   await saveFeature(f); toast('Foto guardada');
 }
 async function attachPhoto(f) {
